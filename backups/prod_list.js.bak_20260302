@@ -1,0 +1,152 @@
+import { useState, useEffect, useRef } from 'react';
+import Head from 'next/head';
+import Sidebar from '../../components/Sidebar';
+import { FaPlus, FaEdit, FaTrash, FaImage, FaLayerGroup, FaArrowLeft, FaImages, FaUpload, FaSpinner, FaRobot, FaCheckCircle, FaFilter } from 'react-icons/fa';
+
+const LANGUAGES = [{ id: '1', name: '中文', code: 'ZH', bingCode: 'zh-Hans' }, { id: '2', name: 'EN', code: 'EN', bingCode: 'en' }, { id: '3', name: 'RU', code: 'RU', bingCode: 'ru' }, { id: '4', name: 'ES', code: 'ES', bingCode: 'es' }, { id: '5', name: 'AR', code: 'AR', bingCode: 'ar' }, { id: '6', name: 'JA', code: 'JA', bingCode: 'ja' }, { id: '7', name: 'TR', code: 'TR', bingCode: 'tr' }];
+const PRODUCT_CATEGORIES = [{ id: '1', name: '漆面保护膜' }, { id: '2', name: '汽车隔热膜' }, { id: '3', name: '建筑膜' }, { id: '4', name: '改色膜' }];
+const CATEGORY_TEMPLATES = {
+  '1': [{ name: '厚度 (Thickness)', value: '8.5mil' }, { name: '基材 (Material)', value: '顶级脂肪族 TPU' }, { name: '涂层技术 (Coating)', value: '划痕自修复 / 强效抗污' }, { name: '光泽度提升 (Gloss Up)', value: '40%' }, { name: '抗黄变等级 (Yellowing Res.)', value: '5级 (最高)' }, { name: '质保年限 (Warranty)', value: '10 Years' }],
+  '2': [{ name: '可见光穿透率 (VLT)', value: '70%' }, { name: '红外线阻隔率 (IRR)', value: '95%' }, { name: '紫外线阻隔率 (UVR)', value: '99.9%' }, { name: '太阳能总阻隔率 (TSER)', value: '55%' }, { name: '厚度 (Thickness)', value: '2mil' }, { name: '制造工艺 (Technology)', value: '多层磁控溅射' }, { name: '质保年限 (Warranty)', value: '10 Years' }],
+  '3': [{ name: '可见光穿透率 (VLT)', value: '30%' }, { name: '红外线阻隔率 (IRR)', value: '85%' }, { name: '太阳能总阻隔率 (TSER)', value: '70%' }, { name: '适用场景 (Application)', value: '商业幕墙 / 阳光房' }, { name: '质保年限 (Warranty)', value: '15 Years' }],
+  '4': [{ name: '表面效果 (Finish)', value: '高亮 (Glossy) / 哑光 (Matte)' }, { name: '材质 (Material)', value: '高分子 PVC / PET' }, { name: '胶水技术 (Adhesive)', value: '低初粘度 / 高密度导气槽' }, { name: '厚度 (Thickness)', value: '5mil' }, { name: '质保年限 (Warranty)', value: '3 Years' }]
+};
+
+const ImageUploader = ({ url, onUpload, placeholder = "点击上传图片" }) => {
+  const [uploading, setUploading] = useState(false); const fileInputRef = useRef(null);
+  const handleFileChange = async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    setUploading(true); const formData = new FormData(); formData.append('file', file);
+    try { const res = await fetch('/api/upload', { method: 'POST', body: formData }); const json = await res.json(); if (json.success) onUpload(json.url); else alert('上传失败: ' + json.error); } catch (err) { alert('网络异常'); }
+    setUploading(false); e.target.value = ''; 
+  };
+  return (
+    <div className="relative group cursor-pointer" onClick={() => fileInputRef.current?.click()}>
+      <input type="file" accept="image/*" ref={fileInputRef} onChange={handleFileChange} className="hidden" />
+      {url ? (
+        <div className="relative w-full h-32 rounded-xl overflow-hidden border border-gray-200 shadow-inner"><img src={url} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" /><div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white font-bold text-sm backdrop-blur-sm">{uploading ? <FaSpinner className="animate-spin text-2xl" /> : '点击更换图片'}</div></div>
+      ) : (
+        <div className="w-full h-32 rounded-xl border-2 border-dashed border-gray-300 bg-[#F5F5F7] hover:bg-blue-50 hover:border-[#0071E3]/50 hover:text-[#0071E3] flex flex-col items-center justify-center text-gray-400 transition-colors">{uploading ? <FaSpinner className="animate-spin text-2xl text-[#0071E3]" /> : <><FaUpload className="text-xl mb-2" /><span className="text-xs font-bold">{placeholder}</span></>}</div>
+      )}
+    </div>
+  );
+};
+
+export default function ProductsManager() {
+  const [view, setView] = useState('list'); 
+  const [products, setProducts] = useState([]); 
+  const [loading, setLoading] = useState(false); 
+  const [isTranslating, setIsTranslating] = useState(false);
+  
+  // 🌟 新增：列表过滤分类状态
+  const [filterCat, setFilterCat] = useState('all');
+
+  const [currentSlug, setCurrentSlug] = useState(''); const [globalData, setGlobalData] = useState({ category: '1', image: '', gallery: ['', '', ''], specs: CATEGORY_TEMPLATES['1'] });
+  const [langData, setLangData] = useState(LANGUAGES.reduce((a, l) => ({ ...a, [l.id]: { name: '', series: '', desc: '' } }), {})); const [activeLang, setActiveLang] = useState('1');
+
+  const fetchProducts = async () => { const res = await fetch('/api/products/smart'); const json = await res.json(); if (json.success) setProducts(json.data); };
+  useEffect(() => { fetchProducts(); }, []);
+
+  const handleCategoryChange = (newCategoryId) => { setGlobalData({ ...globalData, category: newCategoryId, specs: CATEGORY_TEMPLATES[newCategoryId].map(s => ({ ...s, value: '' })) }); };
+
+  const handleEdit = (group = null) => {
+    if (group) { setCurrentSlug(group.slug); const main = group.global; setGlobalData({ category: main.category || '1', image: main.image || '', gallery: main.gallery?.length ? main.gallery : ['', '', ''], specs: main.specs?.length ? main.specs : CATEGORY_TEMPLATES[main.category || '1'] }); const newLangData = {}; LANGUAGES.forEach(l => { const lp = group.langs[l.id] || {}; newLangData[l.id] = { name: lp.name || '', series: lp.series || '', desc: lp.desc || '' }; }); setLangData(newLangData); } 
+    else { setCurrentSlug(''); setGlobalData({ category: '1', image: '', gallery: ['', '', ''], specs: CATEGORY_TEMPLATES['1'].map(s => ({...s, value: ''})) }); setLangData(LANGUAGES.reduce((a, l) => ({ ...a, [l.id]: { name: '', series: '', desc: '' } }), {})); }
+    setView('edit');
+  };
+
+  const handleSave = async () => {
+    if (!currentSlug) return alert("请填写Slug"); if (!langData['1'].name) return alert("请填写中文名"); setLoading(true);
+    const cleanGlobalData = { ...globalData, gallery: globalData.gallery.filter(url => url && url.trim() !== '') };
+    await fetch('/api/products/smart', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug: currentSlug, globalData: cleanGlobalData, langData }) });
+    setLoading(false); setView('list'); fetchProducts();
+  };
+
+  const handleDelete = async (slug) => { if (confirm(`确定彻底删除该商品？`)) { await fetch(`/api/products/smart?slug=${slug}`, { method: 'DELETE' }); fetchProducts(); } };
+
+  const autoTranslateToAll = async () => {
+    const zhData = langData['1']; if (!zhData.name) return alert("请先填写中文内容"); setIsTranslating(true); const newLangData = { ...langData };
+    for (let i = 1; i < LANGUAGES.length; i++) {
+      const target = LANGUAGES[i];
+      try { const res = await fetch('/api/translate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texts: zhData, targetLang: target.bingCode }) }); const json = await res.json(); if (json.success) newLangData[target.id] = json.data; } catch (e) { console.error(e); }
+    }
+    setLangData(newLangData); setIsTranslating(false); alert('✅ AI 智能翻译完成！');
+  };
+
+  // 根据当前过滤条件筛选商品
+  const filteredProducts = products.filter(p => filterCat === 'all' || p.global.category === filterCat);
+
+  return (
+    <div className="min-h-screen bg-[#F5F5F7] flex text-[#1D1D1F] font-sans">
+      <Head><title>产品库 | Cheermo Admin</title></Head>
+      <Sidebar />
+      <div className="flex-1 p-10 overflow-y-auto h-screen relative">
+        {view === 'edit' ? (
+          <div className="max-w-6xl mx-auto pb-20">
+             {/* 此处保留你原本的编辑器代码，完全不变 */}
+            <div className="flex justify-between items-center mb-6 sticky top-0 bg-[#F5F5F7]/90 backdrop-blur-md py-4 z-40"><button onClick={() => setView('list')} className="text-gray-500 hover:text-black flex items-center gap-2 font-medium"><FaArrowLeft /> 返回列表</button><button onClick={handleSave} disabled={loading} className={`px-8 py-3 rounded-full font-bold text-white shadow-lg ${loading ? 'bg-gray-400' : 'bg-[#0071E3] hover:scale-105'}`}>{loading ? '发布中...' : '发布至全球站点'}</button></div>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-4 space-y-6">
+                <div className="bg-white p-6 rounded-[24px] shadow-sm border border-gray-100">
+                  <h2 className="text-lg font-bold mb-2 flex items-center gap-2"><FaImage className="text-[#0071E3]"/> 基础与图片</h2><p className="text-xs text-gray-400 mb-6">全语言通用</p>
+                  <div className="space-y-6">
+                    <div>
+                      <label className="block text-xs font-bold text-gray-500 mb-3 uppercase tracking-wider">所属分类 (Category)</label>
+                      <div className="grid grid-cols-2 gap-3">{PRODUCT_CATEGORIES.map(cat => (<button key={cat.id} onClick={() => { if(globalData.category !== cat.id) handleCategoryChange(cat.id); }} className={`p-3 rounded-xl text-xs font-bold border-2 flex flex-col items-center justify-center gap-1 ${globalData.category === cat.id ? 'border-[#0071E3] bg-[#0071E3]/10 text-[#0071E3]' : 'border-transparent bg-[#F5F5F7] text-gray-500'}`}>{globalData.category === cat.id && <FaCheckCircle className="mb-1 text-sm" />}{cat.name}</button>))}</div>
+                    </div>
+                    <div><label className="block text-xs font-bold text-gray-500 mb-2 uppercase">Slug</label><input value={currentSlug} onChange={e => setCurrentSlug(e.target.value)} className="w-full bg-[#F5F5F7] p-3 rounded-xl outline-none focus:ring-2 focus:ring-[#0071E3]" /></div>
+                    <div><label className="block text-xs font-bold text-gray-500 mb-2 uppercase">主图</label><ImageUploader url={globalData.image} onUpload={(url) => setGlobalData({...globalData, image: url})} /></div>
+                  </div>
+                </div>
+                <div className="bg-white p-6 rounded-[24px] shadow-sm border border-gray-100"><h2 className="text-lg font-bold mb-4 flex items-center gap-2"><FaImages className="text-[#0071E3]"/> 详情图阵列</h2><div className="grid grid-cols-2 gap-3 mb-3">{globalData.gallery.map((url, idx) => (<ImageUploader key={idx} url={url} onUpload={(newUrl) => { const newGallery = [...globalData.gallery]; newGallery[idx] = newUrl; setGlobalData({...globalData, gallery: newGallery}); }} placeholder={`细节图 ${idx + 1}`} />))}</div><button onClick={() => setGlobalData({...globalData, gallery: [...globalData.gallery, '']})} className="w-full py-2 bg-gray-50 text-[#0071E3] rounded-xl text-xs font-bold">+ 增加图片位</button></div>
+                <div className="bg-white p-6 rounded-[24px] shadow-sm border border-gray-100"><h2 className="text-lg font-bold mb-4 flex items-center gap-2"><FaLayerGroup className="text-[#0071E3]"/> 行业规格参数</h2>{globalData.specs.map((spec, idx) => (<div key={idx} className="flex gap-2 mb-3"><input placeholder="参数名" value={spec.name} onChange={e => { const s = [...globalData.specs]; s[idx].name = e.target.value; setGlobalData({...globalData, specs: s}); }} className="w-1/2 bg-[#F5F5F7] p-2.5 rounded-xl text-xs font-bold outline-none" /><input placeholder="参数值" value={spec.value} onChange={e => { const s = [...globalData.specs]; s[idx].value = e.target.value; setGlobalData({...globalData, specs: s}); }} className="w-1/2 bg-[#F5F5F7] p-2.5 rounded-xl text-sm font-black outline-none" /></div>))}<button onClick={() => setGlobalData({...globalData, specs: [...globalData.specs, {name:'', value:''}]})} className="w-full py-2 bg-gray-50 text-gray-600 rounded-xl text-xs font-bold">+ 新增参数</button></div>
+              </div>
+              <div className="lg:col-span-8">
+                <div className="bg-white rounded-[24px] shadow-sm border border-gray-100 overflow-hidden sticky top-24">
+                  <div className="flex bg-[#F5F5F7] p-2 gap-2 overflow-x-auto">{LANGUAGES.map(lang => (<button key={lang.id} onClick={() => setActiveLang(lang.id)} className={`px-6 py-3 rounded-full font-bold text-sm ${activeLang === lang.id ? 'bg-white text-[#0071E3] shadow-sm scale-105' : 'text-gray-500'}`}>{lang.code} {langData[lang.id].name && '✓'}</button>))}</div>
+                  <div className="p-6">
+                    <div className="flex justify-between items-center mb-8 pb-6 border-b border-gray-100"><h2 className="text-lg font-black">正在编辑: <span className="text-[#0071E3]">{LANGUAGES.find(l=>l.id===activeLang).name}</span></h2>{activeLang === '1' && (<button onClick={autoTranslateToAll} disabled={isTranslating} className={`text-sm px-5 py-2.5 rounded-full font-bold flex items-center gap-2 ${isTranslating ? 'bg-[#0071E3]/20 text-[#0071E3]' : 'bg-[#0071E3]/10 text-[#0071E3]'}`}>{isTranslating ? <FaSpinner className="animate-spin" /> : <FaRobot />} AI多国语言翻译</button>)}</div>
+                    <div className="space-y-6"><div><label className="block text-sm font-bold text-gray-700 mb-2">商品名称</label><input value={langData[activeLang].name} onChange={e => setLangData({...langData, [activeLang]: {...langData[activeLang], name: e.target.value}})} className="w-full bg-[#F5F5F7] rounded-xl p-4 text-lg font-black outline-none" /></div><div><label className="block text-sm font-bold text-gray-700 mb-2">所属系列</label><input value={langData[activeLang].series} onChange={e => setLangData({...langData, [activeLang]: {...langData[activeLang], series: e.target.value}})} className="w-full bg-[#F5F5F7] rounded-xl p-4 font-bold outline-none" /></div><div><label className="block text-sm font-bold text-gray-700 mb-2">详情描述</label><textarea rows="10" value={langData[activeLang].desc} onChange={e => setLangData({...langData, [activeLang]: {...langData[activeLang], desc: e.target.value}})} className="w-full bg-[#F5F5F7] rounded-xl p-4 outline-none leading-relaxed"></textarea></div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="max-w-7xl mx-auto">
+            <div className="flex justify-between items-end mb-8">
+              <div><h1 className="text-lg font-black mb-2">产品资源库</h1></div>
+              <button onClick={() => handleEdit()} className="bg-[#0071E3] text-white px-6 py-3 rounded-full font-bold flex items-center gap-2 shadow-lg hover:scale-105 transition-transform"><FaPlus /> 发布新商品</button>
+            </div>
+            
+            {/* 🌟 列表页顶部分类过滤器 */}
+            <div className="flex gap-2 mb-6 bg-white p-2 rounded-[20px] shadow-sm inline-flex border border-gray-100">
+               <button onClick={() => setFilterCat('all')} className={`px-6 py-2 rounded-xl text-sm font-bold transition-colors ${filterCat === 'all' ? 'bg-[#1D1D1F] text-white' : 'text-gray-500 hover:bg-gray-100'}`}>全部商品</button>
+               {PRODUCT_CATEGORIES.map(cat => (
+                 <button key={cat.id} onClick={() => setFilterCat(cat.id)} className={`px-6 py-2 rounded-xl text-sm font-bold transition-colors ${filterCat === cat.id ? 'bg-[#0071E3] text-white' : 'text-gray-500 hover:bg-gray-100'}`}>
+                   {cat.name}
+                 </button>
+               ))}
+            </div>
+
+            <div className="bg-white rounded-[24px] shadow-sm overflow-hidden border border-gray-100">
+              <table className="w-full text-left">
+                <thead><tr className="bg-gray-50/50 border-b border-gray-100"><th className="py-3 px-4 text-gray-400 text-xs font-bold uppercase">商品概览</th><th className="py-3 px-4 text-gray-400 text-xs font-bold uppercase">语言支持</th><th className="p-5 text-right text-gray-400 text-xs font-bold uppercase">操作</th></tr></thead>
+                <tbody className="divide-y divide-gray-100">
+                  {filteredProducts.map((group) => (
+                    <tr key={group.slug} className="group hover:bg-gray-50 transition-colors">
+                      <td className="py-3 px-4 flex items-center gap-3"><img src={group.global.image || 'https://via.placeholder.com/100'} className="w-10 h-10 rounded-lg object-cover border border-gray-200" /><div><div className="font-bold text-[13px]">{group.langs['1']?.name || '未命名'}</div><div className="text-[10px] text-gray-500 mt-0.5">分类: {PRODUCT_CATEGORIES.find(c=>c.id === group.global.category)?.name} <span className="mx-1 text-gray-300">|</span> Slug: <span className="font-mono text-gray-400">{group.slug}</span></div></div></td>
+                      <td className="py-3 px-4 text-[11px] font-bold"><span className="text-green-500">{Object.keys(group.langs).length}</span>/7 国</td>
+                      <td className="py-3 px-4 text-right"><button onClick={() => handleEdit(group)} className="p-2 text-[#0071E3] hover:bg-blue-50 rounded"><FaEdit /></button><button onClick={() => handleDelete(group.slug)} className="p-2 text-red-500 hover:bg-red-50 rounded ml-1"><FaTrash /></button></td>
+                    </tr>
+                  ))}
+                  {filteredProducts.length === 0 && <tr><td colSpan="4" className="p-10 text-center text-gray-400 font-bold">该分类下暂无商品</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

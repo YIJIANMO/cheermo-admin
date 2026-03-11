@@ -1,0 +1,27 @@
+import dbConnect from '../../../lib/mongodb';
+import Product from '../../../models/Product';
+
+export default async function handler(req, res) {
+  await dbConnect();
+  const { language, category } = req.query;
+
+  try {
+    // 强制转换为字符串，并增加全量查询逻辑
+    const filter = {};
+    if (language) filter.language = String(language);
+    if (category) filter.category = String(category);
+
+    const products = await Product.find(filter).sort({ createdAt: -1 });
+    
+    // 返回结果时增加调试头
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({ 
+      success: true, 
+      count: products.length, 
+      debug_received_filter: filter,
+      data: products 
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+}
